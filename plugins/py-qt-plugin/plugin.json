@@ -1,0 +1,630 @@
+{
+  "$schema": "https://winc.si/schema/plugin.schema.json",
+  "manifestVersion": 1,
+  "type": "declarative",
+  "id": "xuqiang1015.py-qt-plugin",
+  "name": "%plugin.name%",
+  "description": "%plugin.description%",
+  "version": "1.4.2",
+  "winc": ">=0.4.0",
+  "license": "MIT",
+  "categories": [
+    "tools"
+  ],
+  "platforms": [
+    "windows"
+  ],
+  "permissions": [
+    {
+      "kind": "process",
+      "command": "python.exe"
+    }
+  ],
+  "contributes": {
+    "settings": [
+      {
+        "key": "autoCompile",
+        "title": "%setting.autoCompile.title%",
+        "type": "boolean",
+        "default": true,
+        "description": "%setting.autoCompile.description%"
+      },
+      {
+        "key": "binding",
+        "title": "%setting.binding.title%",
+        "type": "choice",
+        "options": [
+          "auto",
+          "PySide2",
+          "PySide6"
+        ],
+        "default": "auto",
+        "description": "%setting.binding.description%",
+        "optionLabels": [
+          "%setting.binding.auto%",
+          "PySide2",
+          "PySide6"
+        ]
+      },
+      {
+        "key": "pythonPath",
+        "title": "%setting.pythonPath.title%",
+        "type": "string",
+        "default": "",
+        "description": "%setting.pythonPath.description%",
+        "placeholder": "%setting.pythonPath.placeholder%"
+      },
+      {
+        "key": "designerPath",
+        "title": "%setting.designerPath.title%",
+        "type": "string",
+        "default": "",
+        "description": "%setting.designerPath.description%",
+        "placeholder": "%setting.designerPath.placeholder%"
+      },
+      {
+        "key": "watchDesigner",
+        "title": "%setting.watchDesigner.title%",
+        "description": "%setting.watchDesigner.description%",
+        "type": "boolean",
+        "default": true
+      },
+      {
+        "key": "previewRefresh",
+        "title": "%setting.previewRefresh.title%",
+        "description": "%setting.previewRefresh.description%",
+        "type": "boolean",
+        "default": true
+      },
+      {
+        "key": "previewStyle",
+        "title": "%setting.previewStyle.title%",
+        "description": "%setting.previewStyle.description%",
+        "type": "choice",
+        "default": "system",
+        "options": [
+          "system",
+          "Fusion",
+          "Windows"
+        ],
+        "optionLabels": [
+          "%preview.system%",
+          "Fusion",
+          "Windows"
+        ]
+      },
+      {
+        "key": "previewTheme",
+        "title": "%setting.previewTheme.title%",
+        "description": "%setting.previewTheme.description%",
+        "type": "choice",
+        "default": "system",
+        "options": [
+          "system",
+          "light",
+          "dark"
+        ],
+        "optionLabels": [
+          "%preview.system%",
+          "%preview.light%",
+          "%preview.dark%"
+        ]
+      },
+      {
+        "key": "previewScale",
+        "title": "%setting.previewScale.title%",
+        "description": "%setting.previewScale.description%",
+        "type": "choice",
+        "default": "auto",
+        "options": [
+          "auto",
+          "1",
+          "1.25",
+          "1.5",
+          "2"
+        ],
+        "optionLabels": [
+          "%preview.system%",
+          "100%",
+          "125%",
+          "150%",
+          "200%"
+        ]
+      },
+      {
+        "key": "previewWidth",
+        "title": "%setting.previewWidth.title%",
+        "description": "%setting.previewWidth.description%",
+        "type": "number",
+        "default": 0,
+        "min": 0,
+        "max": 4096,
+        "integer": true
+      },
+      {
+        "key": "previewHeight",
+        "title": "%setting.previewHeight.title%",
+        "description": "%setting.previewHeight.description%",
+        "type": "number",
+        "default": 0,
+        "min": 0,
+        "max": 4096,
+        "integer": true
+      },
+      {
+        "key": "previewQss",
+        "title": "%setting.previewQss.title%",
+        "description": "%setting.previewQss.description%",
+        "type": "string",
+        "default": ""
+      },
+      {
+        "key": "previewCustomWidgets",
+        "title": "%setting.previewCustomWidgets.title%",
+        "description": "%setting.previewCustomWidgets.description%",
+        "type": "string",
+        "default": ""
+      }
+    ],
+    "commands": [
+      {
+        "id": "compile-ui",
+        "title": "%command.compileUi%",
+        "command": "python.exe",
+        "args": [
+          "${plugin:dir}/qt_tools.py",
+          "${file:path}"
+        ],
+        "env": {
+          "QT_TOOLS_BINDING": "${setting:binding}",
+          "QT_TOOLS_PYTHON": "${setting:pythonPath}"
+        },
+        "shell": false,
+        "in": "background",
+        "cwd": "${file:dir}",
+        "output": "notify",
+        "runOnSave": {
+          "extensions": [
+            "ui"
+          ],
+          "remote": false,
+          "settings": {
+            "autoCompile": true
+          }
+        },
+        "when": {
+          "extensions": [
+            "ui"
+          ],
+          "remote": false
+        }
+      },
+      {
+        "id": "open-designer",
+        "title": "%command.openDesigner%",
+        "command": "python.exe",
+        "args": [
+          "${plugin:dir}/qt_tools.py",
+          "${file:path}",
+          "--designer"
+        ],
+        "env": {
+          "QT_TOOLS_BINDING": "${setting:binding}",
+          "QT_TOOLS_PYTHON": "${setting:pythonPath}",
+          "QT_TOOLS_DESIGNER": "${setting:designerPath}",
+          "QT_TOOLS_WATCH": "${setting:watchDesigner}",
+          "QT_TOOLS_AUTO": "${setting:autoCompile}"
+        },
+        "shell": false,
+        "in": "background",
+        "cwd": "${file:dir}",
+        "when": {
+          "extensions": [
+            "ui"
+          ],
+          "remote": false
+        }
+      },
+      {
+        "id": "compile-qrc",
+        "title": "%command.compileQrc%",
+        "command": "python.exe",
+        "args": [
+          "${plugin:dir}/qt_tools.py",
+          "${file:path}"
+        ],
+        "env": {
+          "QT_TOOLS_BINDING": "${setting:binding}",
+          "QT_TOOLS_PYTHON": "${setting:pythonPath}"
+        },
+        "shell": false,
+        "in": "background",
+        "cwd": "${file:dir}",
+        "output": "notify",
+        "runOnSave": {
+          "extensions": [
+            "qrc"
+          ],
+          "remote": false,
+          "settings": {
+            "autoCompile": true
+          }
+        },
+        "when": {
+          "extensions": [
+            "qrc"
+          ],
+          "remote": false
+        }
+      },
+      {
+        "id": "compile-project",
+        "title": "%command.compileProject%",
+        "command": "python.exe",
+        "args": [
+          "${plugin:dir}/qt_tools.py",
+          "${project:root}",
+          "--batch"
+        ],
+        "env": {
+          "QT_TOOLS_BINDING": "${setting:binding}",
+          "QT_TOOLS_PYTHON": "${setting:pythonPath}"
+        },
+        "shell": false,
+        "in": "background",
+        "cwd": "${project:root}",
+        "output": "notify",
+        "when": {
+          "remote": false
+        }
+      },
+      {
+        "id": "preview-ui",
+        "title": "%command.previewUi%",
+        "command": "python.exe",
+        "args": [
+          "${plugin:dir}/qt_preview.py",
+          "${file:path}"
+        ],
+        "env": {
+          "QT_TOOLS_BINDING": "${setting:binding}",
+          "QT_TOOLS_PYTHON": "${setting:pythonPath}",
+          "QT_TOOLS_PREVIEW_REFRESH": "${setting:previewRefresh}",
+          "QT_TOOLS_PREVIEW_STYLE": "${setting:previewStyle}",
+          "QT_TOOLS_PREVIEW_THEME": "${setting:previewTheme}",
+          "QT_TOOLS_PREVIEW_SCALE": "${setting:previewScale}",
+          "QT_TOOLS_PREVIEW_WIDTH": "${setting:previewWidth}",
+          "QT_TOOLS_PREVIEW_HEIGHT": "${setting:previewHeight}",
+          "QT_TOOLS_PREVIEW_QSS": "${setting:previewQss}",
+          "QT_TOOLS_PREVIEW_CUSTOM_WIDGETS": "${setting:previewCustomWidgets}"
+        },
+        "shell": false,
+        "in": "background",
+        "cwd": "${file:dir}",
+        "when": {
+          "extensions": [
+            "ui"
+          ],
+          "remote": false
+        }
+      },
+      {
+        "id": "new-form",
+        "title": "%command.newForm%",
+        "command": "python.exe",
+        "args": [
+          "${plugin:dir}/qt_project.py",
+          "create-form",
+          "${project:root}",
+          "${input:formKind}",
+          "${input:formName}",
+          "${input:formDirectory}"
+        ],
+        "env": {
+          "QT_TOOLS_BINDING": "${setting:binding}",
+          "QT_TOOLS_PYTHON": "${setting:pythonPath}"
+        },
+        "shell": false,
+        "in": "background",
+        "cwd": "${project:root}",
+        "when": {
+          "remote": false
+        },
+        "output": "notify"
+      },
+      {
+        "id": "extract-translations",
+        "title": "%command.extractTranslations%",
+        "command": "python.exe",
+        "args": [
+          "${plugin:dir}/qt_project.py",
+          "extract",
+          "${project:root}",
+          "${input:translationFile}"
+        ],
+        "env": {
+          "QT_TOOLS_BINDING": "${setting:binding}",
+          "QT_TOOLS_PYTHON": "${setting:pythonPath}"
+        },
+        "shell": false,
+        "in": "background",
+        "cwd": "${project:root}",
+        "when": {
+          "remote": false
+        },
+        "output": "notify"
+      },
+      {
+        "id": "update-translations",
+        "title": "%command.updateTranslations%",
+        "command": "python.exe",
+        "args": [
+          "${plugin:dir}/qt_project.py",
+          "update",
+          "${project:root}",
+          "${file:path}"
+        ],
+        "env": {
+          "QT_TOOLS_BINDING": "${setting:binding}",
+          "QT_TOOLS_PYTHON": "${setting:pythonPath}"
+        },
+        "shell": false,
+        "in": "background",
+        "cwd": "${project:root}",
+        "when": {
+          "extensions": [
+            "ts"
+          ],
+          "remote": false
+        },
+        "output": "notify"
+      },
+      {
+        "id": "compile-translations",
+        "title": "%command.compileTranslations%",
+        "command": "python.exe",
+        "args": [
+          "${plugin:dir}/qt_project.py",
+          "release",
+          "${file:path}"
+        ],
+        "env": {
+          "QT_TOOLS_BINDING": "${setting:binding}",
+          "QT_TOOLS_PYTHON": "${setting:pythonPath}"
+        },
+        "shell": false,
+        "in": "background",
+        "cwd": "${file:dir}",
+        "when": {
+          "extensions": [
+            "ts"
+          ],
+          "remote": false
+        },
+        "output": "notify"
+      },
+      {
+        "id": "open-linguist",
+        "title": "%command.openLinguist%",
+        "command": "python.exe",
+        "args": [
+          "${plugin:dir}/qt_project.py",
+          "linguist",
+          "${file:path}"
+        ],
+        "env": {
+          "QT_TOOLS_BINDING": "${setting:binding}",
+          "QT_TOOLS_PYTHON": "${setting:pythonPath}"
+        },
+        "shell": false,
+        "in": "background",
+        "cwd": "${file:dir}",
+        "when": {
+          "extensions": [
+            "ts"
+          ],
+          "remote": false
+        }
+      }
+    ],
+    "buttons": [
+      {
+        "command": "compile-ui",
+        "where": "toolbar",
+        "title": "%command.compileUi%",
+        "icon": "winc:run",
+        "when": {
+          "extensions": [
+            "ui"
+          ],
+          "remote": false
+        }
+      },
+      {
+        "command": "compile-qrc",
+        "where": "toolbar",
+        "title": "%command.compileQrc%",
+        "icon": "winc:run",
+        "when": {
+          "extensions": [
+            "qrc"
+          ],
+          "remote": false
+        }
+      }
+    ],
+    "menus": [
+      {
+        "command": "compile-ui",
+        "where": [
+          "file",
+          "tab",
+          "editor"
+        ],
+        "when": {
+          "extensions": [
+            "ui"
+          ],
+          "remote": false
+        },
+        "title": "%command.compileUi%"
+      },
+      {
+        "command": "open-designer",
+        "where": [
+          "file",
+          "tab",
+          "editor"
+        ],
+        "title": "%command.openDesigner%",
+        "when": {
+          "extensions": [
+            "ui"
+          ],
+          "remote": false
+        }
+      },
+      {
+        "command": "compile-qrc",
+        "where": [
+          "file",
+          "tab",
+          "editor"
+        ],
+        "title": "%command.compileQrc%",
+        "when": {
+          "extensions": [
+            "qrc"
+          ],
+          "remote": false
+        }
+      },
+      {
+        "command": "compile-project",
+        "where": [
+          "project"
+        ],
+        "title": "%command.compileProject%",
+        "when": {
+          "remote": false
+        }
+      },
+      {
+        "command": "preview-ui",
+        "where": [
+          "file",
+          "tab",
+          "editor"
+        ],
+        "title": "%command.previewUi%",
+        "when": {
+          "extensions": [
+            "ui"
+          ],
+          "remote": false
+        }
+      },
+      {
+        "command": "new-form",
+        "where": [
+          "project"
+        ],
+        "title": "%command.newForm%",
+        "when": {
+          "remote": false
+        }
+      },
+      {
+        "command": "extract-translations",
+        "where": [
+          "project"
+        ],
+        "title": "%command.extractTranslations%",
+        "when": {
+          "remote": false
+        }
+      },
+      {
+        "command": "update-translations",
+        "where": [
+          "file",
+          "tab",
+          "editor"
+        ],
+        "title": "%command.updateTranslations%",
+        "when": {
+          "extensions": [
+            "ts"
+          ],
+          "remote": false
+        }
+      },
+      {
+        "command": "compile-translations",
+        "where": [
+          "file",
+          "tab",
+          "editor"
+        ],
+        "title": "%command.compileTranslations%",
+        "when": {
+          "extensions": [
+            "ts"
+          ],
+          "remote": false
+        }
+      },
+      {
+        "command": "open-linguist",
+        "where": [
+          "file",
+          "tab",
+          "editor"
+        ],
+        "title": "%command.openLinguist%",
+        "when": {
+          "extensions": [
+            "ts"
+          ],
+          "remote": false
+        }
+      }
+    ],
+    "inputs": [
+      {
+        "key": "formKind",
+        "title": "%input.formKind%",
+        "type": "choice",
+        "options": [
+          "QDialog",
+          "QWidget",
+          "QMainWindow"
+        ],
+        "default": "QDialog"
+      },
+      {
+        "key": "formName",
+        "title": "%input.formName%",
+        "type": "text",
+        "default": "NewDialog",
+        "pattern": "[A-Za-z_][A-Za-z0-9_]*",
+        "patternMessage": "%input.formName.error%",
+        "required": true
+      },
+      {
+        "key": "formDirectory",
+        "title": "%input.formDirectory%",
+        "type": "text",
+        "default": ".",
+        "required": true
+      },
+      {
+        "key": "translationFile",
+        "title": "%input.translationFile%",
+        "type": "text",
+        "default": "translations/app_zh_CN.ts",
+        "required": true
+      }
+    ]
+  }
+}
