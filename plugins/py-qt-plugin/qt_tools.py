@@ -178,7 +178,8 @@ def compile_with(source, binding, tool, dependencies=None, quiet=False):
         subprocess.run([str(tool), str(source), "-o", str(output)],
                        cwd=str(source.parent), check=True,
                        env=compiler_environment(sys.executable),
-                       capture_output=quiet)
+                       capture_output=quiet,
+                       creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         if not output.is_file() or not output.stat().st_size:
             raise RuntimeError("Qt compiler did not produce a nonempty file.")
         generated = output.read_bytes()
@@ -443,16 +444,22 @@ def start_designer_worker(ui, designer, watch):
     env["QT_TOOLS_DESIGNER"] = str(designer or "")
     env["QT_TOOLS_DESIGNER_STANDALONE"] = "1" if standalone else "0"
     env["QT_TOOLS_WATCH"] = "true" if watch and not standalone else "false"
-    flags = (getattr(subprocess, "DETACHED_PROCESS", 0)
-             | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
-             | getattr(subprocess, "CREATE_BREAKAWAY_FROM_JOB", 0))
+    # Winc runs local background commands in a Windows Job Object that
+    # disallows BREAKAWAY. It deliberately does not kill that Job on normal
+    # command completion, provided children have released Winc's output pipes.
+    # Keep the worker's standard streams independent of Winc and run its
+    # console executable without a visible console. DETACHED_PROCESS can
+    # cause a venv Python redirector to create a NEW visible console for the
+    # real interpreter, and also overrides CREATE_NO_WINDOW on Windows.
+    # Do not request Job breakaway: normal Winc completion releases the job.
+    flags = (getattr(subprocess, "CREATE_NO_WINDOW", 0)
+             | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0))
     try:
         subprocess.Popen([str(python), "-I", str(Path(__file__).resolve()), str(ui),
                           "--open-designer"], cwd=str(ui.parent), env=env,
                          stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                          stderr=subprocess.DEVNULL, close_fds=True, creationflags=flags)
     except OSError as exc:
-        # Do not fall back to a child that Winc could forcibly terminate.
         raise RuntimeError("Could not launch an independent Qt Designer worker: " + str(exc)) from exc
 
 

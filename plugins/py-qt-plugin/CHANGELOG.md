@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.4.5
+- Prevent the extra console window from Qt Designer's background Python worker, including Windows virtual-environment redirectors; hide uic/rcc child consoles while preserving independent Designer lifecycle.
+
+## 1.4.4
+- Fix Windows access denied launching Qt Designer from Winc background jobs. Detach the watcher from the console and output streams, without requesting Job Object breakaway; Winc permits such helpers to continue after the launcher exits normally.
+
 ## 1.4.3
 - Use the standard MIT license with the plugin author's copyright.
 - Protect hand-written or linked Python outputs; only matching Qt uic/rcc generated headers permit overwriting.
