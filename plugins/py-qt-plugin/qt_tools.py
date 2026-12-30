@@ -2,6 +2,8 @@
 import hashlib
 import importlib.util
 import json
+import logging
+from logging.handlers import RotatingFileHandler
 import os
 import stat
 import subprocess
@@ -125,24 +127,63 @@ def dependency_fingerprint(source):
     return [[str(f), sha_file(f)] for f in files]
 
 
+def generated_header(data, source):
+    """Accept only actual Qt uic/rcc markers in the leading comment block."""
+    header = []
+    for line in data[:8192].decode("utf-8-sig", errors="replace").splitlines()[:32]:
+        line = line.strip()
+        if line and not line.startswith("#"):
+            break
+        header.append(line.lstrip("#").strip())
+    if source.suffix.lower() == ".ui":
+        return (any(line.startswith("Form generated from reading UI file ") for line in header)
+                and any(line.startswith("Created by: Qt User Interface Compiler version ") for line in header)
+                and any(line.startswith("WARNING! All changes made in this file will be lost") for line in header))
+    return (any(line.startswith("Resource object code") for line in header)
+            and any(line.startswith(("Created by: The Resource Compiler for Qt version ",
+                                     "Created by: Qt Resource Compiler version ")) for line in header)
+            and any(line.startswith("WARNING! All changes made in this file will be lost") for line in header))
+
+
+def existing_generated(source):
+    output = output_path(source)
+    try:
+        info = output.lstat()
+    except FileNotFoundError:
+        return None, None
+    if is_reparse(output) or not stat.S_ISREG(info.st_mode) or info.st_nlink > 1:
+        raise RuntimeError("Refusing to overwrite a linked or non-regular file: " + str(output))
+    data = output.read_bytes()
+    if not generated_header(data, source):
+        raise RuntimeError("Refusing to overwrite a file without the matching Qt compiler header: "
+                           + str(output))
+    return info, data
+
+
 def compile_with(source, binding, tool, dependencies=None, quiet=False):
     """Invoke Qt's compiler directly with the final destination path."""
     output = output_path(source)
     if dependencies is None:
         dependencies = dependency_fingerprint(source)
-    if output.is_symlink() or (output.exists() and is_reparse(output)):
-        raise RuntimeError("Refusing to overwrite a linked generated file: " + str(output))
-    old_stat = output.stat() if output.is_file() else None
-    old_bytes = output.read_bytes() if old_stat else None
-    if output.exists() and not output.is_file():
-        raise RuntimeError("Output is not a regular file: " + str(output))
+    old_stat, old_bytes = existing_generated(source)
+    # Recheck immediately before invoking the direct writer. All call paths
+    # (save, manual, batch and Designer) share the same ownership guard.
+    latest_stat, latest_bytes = existing_generated(source)
+    if latest_bytes != old_bytes or (
+            old_stat is not None and latest_stat is not None
+            and (latest_stat.st_dev, latest_stat.st_ino, latest_stat.st_mtime_ns) !=
+                (old_stat.st_dev, old_stat.st_ino, old_stat.st_mtime_ns)):
+        raise RuntimeError("Output changed before compilation; save again.")
     try:
         subprocess.run([str(tool), str(source), "-o", str(output)],
                        cwd=str(source.parent), check=True,
-                       env=compiler_environment(sys.executable))
+                       env=compiler_environment(sys.executable),
+                       capture_output=quiet)
         if not output.is_file() or not output.stat().st_size:
             raise RuntimeError("Qt compiler did not produce a nonempty file.")
         generated = output.read_bytes()
+        if not generated_header(generated, source):
+            raise RuntimeError("Qt compiler did not produce the expected generated-file header.")
         compile(generated, str(output), "exec")
         if dependency_fingerprint(source) != dependencies:
             raise RuntimeError("Source or resource changed during compilation; save again.")
@@ -153,7 +194,7 @@ def compile_with(source, binding, tool, dependencies=None, quiet=False):
                 os.utime(str(output), ns=(old_stat.st_atime_ns, old_stat.st_mtime_ns))
             except OSError:
                 pass
-    except Exception:
+    except Exception as error:
         # Qt uic can delete its output on a normal compilation error. Restore
         # the last good bytes in place, best effort; this is not atomic or crash-safe.
         try:
@@ -165,6 +206,10 @@ def compile_with(source, binding, tool, dependencies=None, quiet=False):
                 output.unlink()
         except OSError as restore_error:
             print("Could not restore previous output: {}".format(restore_error), file=sys.stderr)
+        if quiet and isinstance(error, subprocess.CalledProcessError):
+            detail = (error.stderr or error.stdout or b"").decode("utf-8", errors="replace").strip()
+            if detail:
+                raise RuntimeError("Qt compiler failed: " + detail) from error
         raise
     if not quiet:
         print("{}: {} (Python: {})".format(binding, output.name, sys.executable))
@@ -254,6 +299,7 @@ def compile_batch(root):
             deps = dependency_fingerprint(source)
             marker = [binding, str(sys.executable), str(tool), sha_file(tool), deps]
             output = output_path(source)
+            existing_generated(source)
             previous_entry = previous.get(key)
             if (isinstance(previous_entry, list) and len(previous_entry) == 2
                     and previous_entry[0] == marker and output.is_file()
@@ -298,6 +344,26 @@ def select_designer(binding):
     raise FileNotFoundError("Qt Designer not found. Set the plugin's Designer executable path.")
 
 
+def designer_error(message):
+    """Detached workers cannot report to Winc's finished command."""
+    appdata = os.environ.get("LOCALAPPDATA")
+    folder = (Path(appdata) if appdata else Path.home() / "AppData" / "Local")
+    log = folder / "winc-plugins" / "py-qt-tools-cache" / "designer.log"
+    try:
+        log.parent.mkdir(parents=True, exist_ok=True)
+        handler = RotatingFileHandler(str(log), maxBytes=256 * 1024, backupCount=1,
+                                      encoding="utf-8")
+        try:
+            handler.setFormatter(logging.Formatter("%(asctime)s [%(process)d] %(message)s"))
+            record = logging.LogRecord("qt-designer", logging.ERROR, __file__, 0,
+                                       message, (), None)
+            handler.handle(record)
+        finally:
+            handler.close()
+    except OSError:
+        print(message, file=sys.stderr, flush=True)
+
+
 def watch_designer(ui, process, interval=0.25, settle=0.6, baseline=None):
     """Watch only the form opened by this command, until its Designer exits."""
     try:
@@ -323,7 +389,7 @@ def watch_designer(ui, process, interval=0.25, settle=0.6, baseline=None):
             try:
                 compile_ui(ui, quiet=True)
             except Exception as exc:
-                print("Designer save compilation failed: {}".format(exc), file=sys.stderr, flush=True)
+                designer_error("Designer save compilation failed for {}: {}".format(ui, exc))
         if exit_at is not None and now - max(exit_at, changed_at) >= settle + interval:
             return
         time.sleep(interval)
@@ -333,22 +399,61 @@ def flag(name):
     return os.environ.get(name, "").lower() in ("true", "1", "yes", "on")
 
 
+def validate_designer(designer):
+    candidate = Path(designer).expanduser()
+    if not candidate.is_absolute() or not candidate.is_file():
+        raise RuntimeError("Invalid Qt Designer executable: " + str(candidate))
+    return candidate
+
+
 def launch_designer(ui, designer=None, interpreter=None, watch=False):
     if designer is None:
         designer = select_designer(current_binding())
         interpreter = sys.executable
     else:
-        designer = Path(designer).expanduser()
-        if not designer.is_absolute() or not designer.is_file():
-            raise RuntimeError("Invalid Qt Designer executable: " + str(designer))
+        designer = validate_designer(designer)
     env = compiler_environment(interpreter) if interpreter else os.environ.copy()
     baseline = sha_file(ui) if watch else None
     process = subprocess.Popen([str(designer), str(ui)], cwd=str(ui.parent), env=env,
                                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                stderr=subprocess.DEVNULL,
-                               creationflags=getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0))
+                               close_fds=True,
+                               creationflags=(getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+                                              | getattr(subprocess, "CREATE_NO_WINDOW", 0)))
     if watch:
         watch_designer(ui, process, baseline=baseline)
+
+
+def start_designer_worker(ui, designer, watch):
+    """Start the watcher outside Winc's command lifetime, then return immediately."""
+    if designer:
+        validate_designer(designer)
+    standalone = bool(designer and not watch)
+    if standalone:
+        python = sys.executable
+    else:
+        try:
+            python = select_python(ui)
+        except RuntimeError:
+            if not designer:
+                raise
+            print("No project Python; Designer save synchronization disabled.", file=sys.stderr)
+            python, standalone = sys.executable, True
+    env = os.environ.copy() if standalone else compiler_environment(python)
+    env["QT_TOOLS_DESIGNER"] = str(designer or "")
+    env["QT_TOOLS_DESIGNER_STANDALONE"] = "1" if standalone else "0"
+    env["QT_TOOLS_WATCH"] = "true" if watch and not standalone else "false"
+    flags = (getattr(subprocess, "DETACHED_PROCESS", 0)
+             | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+             | getattr(subprocess, "CREATE_BREAKAWAY_FROM_JOB", 0))
+    try:
+        subprocess.Popen([str(python), "-I", str(Path(__file__).resolve()), str(ui),
+                          "--open-designer"], cwd=str(ui.parent), env=env,
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                         stderr=subprocess.DEVNULL, close_fds=True, creationflags=flags)
+    except OSError as exc:
+        # Do not fall back to a child that Winc could forcibly terminate.
+        raise RuntimeError("Could not launch an independent Qt Designer worker: " + str(exc)) from exc
 
 
 def main():
@@ -373,20 +478,17 @@ def main():
     elif mode == "--batch-worker":
         compile_batch(source)
     elif mode == "--open-designer":
-        launch_designer(source, designer, sys.executable, watch=watch)
-    elif mode == "--designer" and designer and not watch:
-        launch_designer(source, designer)
-    elif mode in ("", "--designer", "--batch"):
         try:
-            python = select_python(source)
-        except RuntimeError:
-            if mode == "--designer" and designer:
-                print("No project Python; Designer save synchronization disabled.", file=sys.stderr)
-                launch_designer(source, designer)
-                return
+            interpreter = None if flag("QT_TOOLS_DESIGNER_STANDALONE") else sys.executable
+            launch_designer(source, designer, interpreter, watch=watch)
+        except Exception as exc:
+            designer_error("Qt Designer worker failed for {}: {}".format(source, exc))
             raise
-        worker_mode = {"--designer": "--open-designer", "--batch": "--batch-worker",
-                       "": "--compile"}[mode]
+    elif mode == "--designer":
+        start_designer_worker(source, designer, watch)
+    elif mode in ("", "--batch"):
+        python = select_python(source)
+        worker_mode = {"--batch": "--batch-worker", "": "--compile"}[mode]
         subprocess.run([str(python), "-I", str(Path(__file__).resolve()),
                         str(source), worker_mode], check=True,
                        cwd=str(source if source.is_dir() else source.parent),

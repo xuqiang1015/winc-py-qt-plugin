@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.4.3
+- Use the standard MIT license with the plugin author's copyright.
+- Protect hand-written or linked Python outputs; only matching Qt uic/rcc generated headers permit overwriting.
+- Start an independent Designer worker and exit the Winc background command immediately; log detached-worker errors locally.
+
 ## 1.4.2
 - Quiet successful Qt Designer launches and Designer save synchronization; errors still go to stderr and Winc run history.
 

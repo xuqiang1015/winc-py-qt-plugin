@@ -109,12 +109,27 @@ def create_form(root, kind, name, relative_folder):
             raise FileExistsError("Existing file will not be overwritten: " + str(target))
     owned = []
     try:
-        for path, content in ((ui, ui_template(kind, name)), (py, py_template(binding, kind, name)),
-                              (generated, "")):
+        for path, content in ((ui, ui_template(kind, name)), (py, py_template(binding, kind, name))):
             with path.open("x", encoding="utf-8", newline="\n") as stream:
                 owned.append(path)
                 stream.write(content)
-        tools.compile_with(ui, binding, compiler)
+        # A template is creating a NEW file, not recompiling an existing one.
+        # Generate to stdout, validate, then create the final file exclusively.
+        # This keeps the normal compiler's strict header guard intact and never
+        # authorizes an empty or hand-written file left by another process.
+        before = tools.dependency_fingerprint(ui)
+        result = subprocess.run([str(compiler), str(ui)], cwd=str(ui.parent),
+                                env=tools.compiler_environment(sys.executable),
+                                capture_output=True, check=True)
+        data = result.stdout
+        if not tools.generated_header(data, ui):
+            raise RuntimeError("Qt compiler did not produce the expected generated-file header.")
+        compile(data, str(generated), "exec")
+        if tools.dependency_fingerprint(ui) != before:
+            raise RuntimeError("Form changed during template compilation.")
+        with generated.open("xb") as stream:
+            owned.append(generated)
+            stream.write(data)
     except Exception:
         for path in reversed(owned):
             if path.is_file() and not path.is_symlink():
