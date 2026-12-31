@@ -323,6 +323,44 @@ def compile_batch(root):
         raise RuntimeError("{} Qt files could not be compiled.".format(failed))
 
 
+def no_console_flags():
+    # Do not request Job Object breakaway or DETACHED_PROCESS: Winc's local
+    # background job disallows breakaway and venv redirectors can show a console.
+    return (getattr(subprocess, "CREATE_NO_WINDOW", 0)
+            | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0))
+
+
+def run_preflight(python, script, source, mode, env, label):
+    """Probe in the selected interpreter while Winc can still report errors."""
+    try:
+        result = subprocess.run(
+            [str(python), "-I", str(script), str(source), mode],
+            cwd=str(source.parent), env=env, capture_output=True,
+            encoding="utf-8", errors="replace", timeout=30,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise RuntimeError("{} startup check failed: {}".format(label, exc)) from exc
+    if result.returncode:
+        details = result.stderr.strip() or result.stdout.strip()
+        raise RuntimeError(details or "{} startup check failed (exit {}).".format(
+            label, result.returncode))
+    return result.stdout.strip()
+
+
+def spawn_independent(python, script, source, mode, env, label):
+    """Do not retain a Winc pipe or wait for a long-lived GUI process."""
+    try:
+        return subprocess.Popen(
+            [str(python), "-I", str(script), str(source), mode],
+            cwd=str(source.parent), env=env,
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL, close_fds=True,
+            creationflags=no_console_flags())
+    except OSError as exc:
+        raise RuntimeError("Could not launch an independent {} worker: {}".format(
+            label, exc)) from exc
+
+
 def select_designer(binding):
     name = binding.lower() + "-designer.exe"
     candidates = [Path(sysconfig.get_path("scripts")) / name,
@@ -331,17 +369,16 @@ def select_designer(binding):
     for path in candidates:
         if path.is_file():
             return path
-    if binding == "PySide2":
-        spec = importlib.util.find_spec(binding)
-        if spec and spec.submodule_search_locations:
-            for folder in spec.submodule_search_locations:
-                for path in (Path(folder) / "designer.exe",
-                             Path(folder) / "Qt" / "bin" / "designer.exe"):
-                    if path.is_file():
-                        return path
-        path = Path(sys.prefix) / "Library" / "bin" / "designer.exe"
-        if path.is_file():
-            return path
+    spec = importlib.util.find_spec(binding)
+    if spec and spec.submodule_search_locations:
+        for folder in spec.submodule_search_locations:
+            for path in (Path(folder) / "designer.exe",
+                         Path(folder) / "Qt" / "bin" / "designer.exe"):
+                if path.is_file():
+                    return path
+    path = Path(sys.prefix) / "Library" / "bin" / "designer.exe"
+    if path.is_file():
+        return path
     raise FileNotFoundError("Qt Designer not found. Set the plugin's Designer executable path.")
 
 
@@ -441,26 +478,34 @@ def start_designer_worker(ui, designer, watch):
             print("No project Python; Designer save synchronization disabled.", file=sys.stderr)
             python, standalone = sys.executable, True
     env = os.environ.copy() if standalone else compiler_environment(python)
+    script = Path(__file__).resolve()
     env["QT_TOOLS_DESIGNER"] = str(designer or "")
     env["QT_TOOLS_DESIGNER_STANDALONE"] = "1" if standalone else "0"
     env["QT_TOOLS_WATCH"] = "true" if watch and not standalone else "false"
-    # Winc runs local background commands in a Windows Job Object that
-    # disallows BREAKAWAY. It deliberately does not kill that Job on normal
-    # command completion, provided children have released Winc's output pipes.
-    # Keep the worker's standard streams independent of Winc and run its
-    # console executable without a visible console. DETACHED_PROCESS can
-    # cause a venv Python redirector to create a NEW visible console for the
-    # real interpreter, and also overrides CREATE_NO_WINDOW on Windows.
-    # Do not request Job breakaway: normal Winc completion releases the job.
-    flags = (getattr(subprocess, "CREATE_NO_WINDOW", 0)
-             | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0))
-    try:
-        subprocess.Popen([str(python), "-I", str(Path(__file__).resolve()), str(ui),
-                          "--open-designer"], cwd=str(ui.parent), env=env,
-                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                         stderr=subprocess.DEVNULL, close_fds=True, creationflags=flags)
-    except OSError as exc:
-        raise RuntimeError("Could not launch an independent Qt Designer worker: " + str(exc)) from exc
+    if not standalone:
+        # Detect missing/ambiguous bindings and missing Designer in the
+        # *selected* Python, before releasing Winc's command and its stderr.
+        report = run_preflight(python, script, ui, "--designer-preflight", env,
+                               "Qt Designer")
+        try:
+            binding, resolved = json.loads(report)
+        except (ValueError, TypeError) as exc:
+            raise RuntimeError("Invalid Qt Designer startup check result.") from exc
+        if binding not in BINDINGS:
+            raise RuntimeError("Invalid Qt Designer binding.")
+        env["QT_TOOLS_BINDING"] = binding
+        env["QT_TOOLS_DESIGNER"] = str(validate_designer(resolved))
+    spawn_independent(python, script, ui, "--open-designer", env, "Qt Designer")
+
+
+def designer_preflight(designer, watch):
+    binding = current_binding()
+    # A discoverable package can still fail to import due to missing DLLs.
+    importlib.import_module(binding + ".QtCore")
+    resolved = validate_designer(designer or select_designer(binding))
+    if watch:
+        open_compiler(binding)
+    print(json.dumps([binding, str(resolved)]))
 
 
 def main():
@@ -476,7 +521,7 @@ def main():
             return
         if not source.is_file():
             raise FileNotFoundError(source)
-        if mode in ("--designer", "--open-designer") and source.suffix.lower() != ".ui":
+        if mode in ("--designer", "--open-designer", "--designer-preflight") and source.suffix.lower() != ".ui":
             raise RuntimeError("Qt Designer opens .ui files.")
     watch = flag("QT_TOOLS_WATCH") and flag("QT_TOOLS_AUTO")
     designer = os.environ.get("QT_TOOLS_DESIGNER", "").strip() or None
@@ -484,6 +529,8 @@ def main():
         compile_file(source)
     elif mode == "--batch-worker":
         compile_batch(source)
+    elif mode == "--designer-preflight":
+        designer_preflight(designer, watch)
     elif mode == "--open-designer":
         try:
             interpreter = None if flag("QT_TOOLS_DESIGNER_STANDALONE") else sys.executable
@@ -511,5 +558,8 @@ if __name__ == "__main__":
     try:
         main()
     except Exception as exc:
-        print("Python Qt Tools: {}".format(exc), file=sys.stderr)
+        # The synchronous probe returns the original error to the parent,
+        # which adds the Winc-facing prefix exactly once.
+        prefix = "" if len(sys.argv) == 3 and sys.argv[2] == "--designer-preflight" else "Python Qt Tools: "
+        print(prefix + str(exc), file=sys.stderr)
         sys.exit(1)

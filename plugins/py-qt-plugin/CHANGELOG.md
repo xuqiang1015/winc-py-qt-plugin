@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.4.6
+- Validate the selected PySide binding, Designer executable and save-sync compiler before starting the independent Designer worker, and report startup-check failures in Winc.
+- Show startup error prefixes only once, with the original diagnostic and nonzero exit status preserved.
+- Run UI previews independently of Winc background commands; validate the selected Qt environment before launch, retain live refresh, and avoid visible child consoles.
+
 ## 1.4.5
 - Prevent the extra console window from Qt Designer's background Python worker, including Windows virtual-environment redirectors; hide uic/rcc child consoles while preserving independent Designer lifecycle.
 

@@ -220,7 +220,8 @@ class ResourceSession:
                 subprocess.run([str(rcc), "-binary", str(qrc), "-o", str(target)],
                                cwd=str(qrc.parent), check=True,
                                env=tools.compiler_environment(sys.executable),
-                               stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=30)
+                               stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=30,
+                               creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
                 if target.read_bytes()[:4] != b"qres":
                     raise RuntimeError("Qt rcc did not generate a binary resource.")
                 self.paths.append(str(target))
@@ -380,14 +381,27 @@ def install_qt():
     QtUiTools = importlib.import_module(BINDING + ".QtUiTools")
 
 
-def main():
-    ui = Path(sys.argv[1]).resolve()
+def validate_preview(ui):
     if not ui.is_file() or ui.suffix.lower() != ".ui":
         raise RuntimeError("Choose an existing .ui file.")
     scale = setting("SCALE", "auto")
+    if scale != "auto" and scale not in ("1", "1.25", "1.5", "2"):
+        raise RuntimeError("Invalid preview scale: " + scale)
+    return scale
+
+
+def preview_preflight(ui):
+    validate_preview(ui)
+    if ET.parse(str(ui)).getroot().tag != "ui":
+        raise RuntimeError("Choose a valid Qt UI file.")
+    install_qt()
+    print(BINDING)
+
+
+def main():
+    ui = Path(sys.argv[1]).resolve()
+    scale = validate_preview(ui)
     if scale != "auto":
-        if scale not in ("1", "1.25", "1.5", "2"):
-            raise RuntimeError("Invalid preview scale: " + scale)
         os.environ["QT_SCALE_FACTOR"] = scale
     install_qt()
     if BINDING == "PySide2":
@@ -410,9 +424,15 @@ def main():
 
 
 def launch_selected_preview(ui):
+    validate_preview(ui)
     python = tools.select_python(ui)
-    subprocess.run([str(python), "-I", str(Path(__file__).resolve()), str(ui), "--worker"],
-                   cwd=str(ui.parent), env=tools.compiler_environment(python), check=True)
+    env = tools.compiler_environment(python)
+    script = Path(__file__).resolve()
+    binding = tools.run_preflight(python, script, ui, "--preflight", env, "Qt preview")
+    if binding not in tools.BINDINGS:
+        raise RuntimeError("Invalid Qt preview startup check result.")
+    env["QT_TOOLS_BINDING"] = binding
+    tools.spawn_independent(python, script, ui, "--worker", env, "Qt preview")
 
 
 if __name__ == "__main__":
@@ -420,11 +440,20 @@ if __name__ == "__main__":
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8", errors="replace")
     try:
+        if len(sys.argv) == 3 and sys.argv[2] == "--preflight":
+            preview_preflight(Path(sys.argv[1]).resolve())
+            sys.exit(0)
         if len(sys.argv) == 3 and sys.argv[2] == "--worker":
-            sys.exit(main())
+            try:
+                sys.exit(main())
+            except Exception as exc:
+                preview_log("Preview worker failed: {}".format(exc))
+                raise
         if len(sys.argv) != 2:
             raise RuntimeError("Usage: qt_preview.py FILE.ui")
         launch_selected_preview(Path(sys.argv[1]).resolve())
     except Exception as exc:
-        print("Qt preview: {}".format(exc), file=sys.stderr, flush=True)
+        # The parent reports preflight diagnostics, including its own prefix.
+        prefix = "" if len(sys.argv) == 3 and sys.argv[2] == "--preflight" else "Qt preview: "
+        print(prefix + str(exc), file=sys.stderr, flush=True)
         sys.exit(1)

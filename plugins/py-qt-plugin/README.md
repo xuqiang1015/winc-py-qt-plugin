@@ -35,3 +35,7 @@ Right-click a local .ui file and choose Preview Qt UI. The plugin launches a sep
 - Project menu → Extract Qt Translations: enter a project-relative `.ts` destination, e.g. `translations/app_zh_CN.ts`. Scans Python/UI/QML sources, skipping generated `_ui.py`/`_rc.py`, hidden folders, virtual environments and builds. Existing TS files retain translations using Qt lupdate semantics.
 - Right-click a Qt Linguist `.ts`: Update Qt Translations, Compile Qt Translation (QM), or Open with Qt Linguist. Non-Qt TypeScript files are rejected. Tools must be present in the selected environment; PySide2 compatibility depends on the installed Qt 5 tools.
 - Successful previews no longer emit a popup. Detailed placeholder and refresh logs are in `%LOCALAPPDATA%\winc-plugins\py-qt-tools-cache\preview.log` (bounded rotating log); the preview window still marks placeholders and failed refreshes.
+
+### 1.4.6 startup checks and independent preview
+- Designer checks the selected PySide environment, executable and (when save synchronization is enabled) uic before launching the worker. Missing dependencies are reported directly to Winc. Standalone Designer remains usable without PySide when synchronization is disabled.
+- Preview validates the selected environment before launching a console-free, independent preview worker. After the Winc command exits normally, closing Winc or reaching its background command time limit does not close the preview. Live refresh continues until the preview window is closed; later errors remain in preview.log.

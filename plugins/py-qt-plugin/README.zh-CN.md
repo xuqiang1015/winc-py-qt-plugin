@@ -34,3 +34,7 @@
 - 项目菜单 → 提取 Qt 翻译：输入项目内 `.ts` 目标，例如 `translations/app_zh_CN.ts`。扫描 Python、UI、QML 文件，跳过生成的 `_ui.py`/`_rc.py`、隐藏目录、虚拟环境和构建目录。通过 Qt lupdate 更新，保留已有译文。
 - 右键 Qt Linguist `.ts` 文件：更新 Qt 翻译、编译 Qt 翻译（QM）、使用 Qt Linguist 打开。非 Qt 的 TypeScript 文件会被拒绝。工具须存在于选定的 PySide 环境中；PySide2 取决于已安装的 Qt5 工具能力。
 - 预览成功与正常刷新不弹通知，控件占位与错误信息保留在预览窗口，详细日志存于 `%LOCALAPPDATA%\winc-plugins\py-qt-tools-cache\preview.log`（有限大小的滚动日志）。
+
+### 1.4.6 启动检查与独立预览
+- 默认 Designer 在当前选定的 Python 中先检查 PySide、Designer 和（开启保存同步时）uic，缺失时直接通过 Winc 的命令错误提示反馈；独立 Designer 可在不开启同步时不依赖 PySide。
+- UI 预览同样先检查选定环境，再启动无控制台的独立预览进程。Winc 命令正常退出后，关闭 Winc 或超过后台命令时限不会关闭预览，保存刷新仍继续；关闭预览窗口即可结束该进程。运行中的错误仍记录在 preview.log。
